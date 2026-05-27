@@ -51,3 +51,37 @@ sms-assistant (Python 3.9)
 ## Inventory Updates (v2)
 - Receipt parser will append new items to `inventory.md` after budget + price history are stable
 - Requires parsing inventory.md sections (Produce, Dairy, Pantry Staples, Proteins)
+
+## Testing & Iteration Workflow
+
+### First run
+```bash
+source .venv/bin/activate
+python3 test_receipt_parser.py /path/to/receipt.jpg
+# Add --raw flag for full JSON output useful for debugging
+python3 test_receipt_parser.py /path/to/receipt.jpg --raw
+```
+
+### What to evaluate
+- **Item names**: are abbreviations expanded correctly? (e.g. "BNLS CHKN BRST" → "boneless chicken breast")
+- **Prices**: does each line item price match what's on the receipt?
+- **Multi-buy deals**: "2/$5.00" should show $2.50 per item, or the actual charged amount
+- **Categories**: are items landing in the right bucket (Proteins, Produce, Dairy, etc.)?
+- **Total**: does the parsed total match the receipt total?
+- **Non-grocery items**: paper towels, cleaning supplies should be omitted
+
+### Known OCR friction areas
+- **Kroger abbreviations**: item names are heavily abbreviated — the prompt instructs expansion but may need tuning
+- **Costco**: bulk quantities, different format from Kroger, item descriptions are longer
+- **Produce PLU codes**: 4-5 digit codes with a description nearby — use the description, not the code
+- **Multi-buy pricing**: "2 for $5", "Buy 2 Get 1" — calculate actual per-item charge
+- **Fuel points / rewards**: ignore these lines, they're not purchases
+
+### Iterating on the OCR prompt
+The prompt lives in `receipt_parser.py` as the `OCR_PROMPT` constant. Edit it there and re-run the eval harness. Keep a note of what changed and why.
+
+### Model
+Default is `claude-sonnet-4-6` (constant `MODEL` at top of `receipt_parser.py`). If accuracy is poor after prompt tuning, bump to `claude-opus-4-7`.
+
+### Saving test receipts
+Keep receipt images in `test_receipts/` (gitignored — add to .gitignore if not already). Name them descriptively: `kroger_01.jpg`, `costco_01.jpg`.
