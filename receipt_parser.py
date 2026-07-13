@@ -15,6 +15,9 @@ import json
 import base64
 import math
 import calendar
+import os
+import re
+import tempfile
 from datetime import date
 from pathlib import Path
 
@@ -22,8 +25,9 @@ import anthropic
 
 # --- Config ---
 MODEL = "claude-sonnet-4-6"          # bump to claude-opus-4-7 if OCR accuracy needs improvement
-BUDGET_FILE = Path.home() / "Dropbox/LLMContext/Personal/grocery_budget_status.json"
-PRICE_HISTORY_FILE = Path.home() / "Dropbox/LLMContext/Personal/price_history.json"
+BUDGET_FILE = Path("/Users/Shared/grocery/grocery_budget_status.json")
+PRICE_HISTORY_FILE = Path("/Users/Shared/grocery/price_history.json")
+INVENTORY_FILE = Path("/Users/Shared/cooking/inventory.json")
 MONTHLY_BUDGET = 800
 
 MEDIA_TYPES = {
@@ -84,7 +88,7 @@ def parse_receipt(image_path: str) -> dict:
     client = anthropic.Anthropic()
     response = client.messages.create(
         model=MODEL,
-        max_tokens=2048,
+        max_tokens=4096,
         messages=[{
             "role": "user",
             "content": [
@@ -102,7 +106,18 @@ def parse_receipt(image_path: str) -> dict:
     )
 
     raw = response.content[0].text.strip()
-    return json.loads(raw)
+    # Strip markdown code fences if present
+    if raw.startswith("```"):
+        raw = raw.split("\n", 1)[1]  # drop opening fence line
+        raw = raw.rsplit("```", 1)[0].strip()
+    try:
+        return json.loads(raw)
+    except json.JSONDecodeError:
+        # Fallback: extract the outermost JSON object from the response
+        m = re.search(r'\{.*\}', raw, re.DOTALL)
+        if m:
+            return json.loads(m.group(0))
+        raise
 
 
 def update_budget(receipt: dict) -> dict:
@@ -160,17 +175,72 @@ def update_price_history(items: list, store: str):
         name = item.get("name", "").lower().strip()
         if not name:
             continue
+        qty_val, qty_unit = _parse_quantity(item.get("quantity", ""))
+        price = item.get("price", 0)
+        price_per_unit = round(price / qty_val, 4) if qty_val else None
         if name not in history:
             history[name] = []
         history[name].append({
-            "price": item.get("price", 0),
+            "price": price,
             "quantity": item.get("quantity", ""),
+            "quantity_value": qty_val,
+            "quantity_unit": qty_unit,
+            "price_per_unit": price_per_unit,
             "store": store,
             "date": today,
         })
 
     PRICE_HISTORY_FILE.parent.mkdir(parents=True, exist_ok=True)
     PRICE_HISTORY_FILE.write_text(json.dumps(history, indent=2))
+
+
+def _parse_quantity(raw: str) -> tuple[float, str]:
+    """Extract (quantity, unit) from a receipt quantity string like '3.34 lbs' or '2 ct'."""
+    if not raw:
+        return 1, "ea"
+    m = re.match(r"^([\d.]+)\s*([a-zA-Z].*)?", raw.strip())
+    if m:
+        qty = float(m.group(1))
+        unit = (m.group(2) or "ea").strip().rstrip(".")
+        return qty, unit
+    return 1, "ea"
+
+
+def update_inventory(items: list):
+    """Add or restock items in the shared inventory file."""
+    inventory = load_json(INVENTORY_FILE, {"last_updated": "", "items": []})
+    existing = {entry["name"].lower(): entry for entry in inventory["items"]}
+
+    for item in items:
+        name = item.get("name", "").strip()
+        if not name:
+            continue
+        qty, unit = _parse_quantity(item.get("quantity", ""))
+        key = name.lower()
+        if key in existing:
+            entry = existing[key]
+            # only add quantity if units match; otherwise leave as-is
+            if entry.get("unit", "").lower() == unit.lower():
+                entry["quantity"] = round(entry["quantity"] + qty, 3)
+            entry["last_restocked"] = date.today().isoformat()
+        else:
+            new_entry = {
+                "name": name,
+                "quantity": qty,
+                "unit": unit,
+                "category": item.get("category", "Other"),
+                "subcategory": "",
+                "date_added": date.today().isoformat(),
+            }
+            inventory["items"].append(new_entry)
+            existing[key] = new_entry
+
+    inventory["last_updated"] = date.today().isoformat()
+
+    INVENTORY_FILE.parent.mkdir(parents=True, exist_ok=True)
+    tmp = INVENTORY_FILE.with_suffix(".tmp")
+    tmp.write_text(json.dumps(inventory, indent=2))
+    os.replace(tmp, INVENTORY_FILE)
 
 
 def format_reply(receipt: dict, budget: dict) -> str:
@@ -181,7 +251,7 @@ def format_reply(receipt: dict, budget: dict) -> str:
     weekly = budget["suggested_weekly_spend"]
     return (
         f"{store} receipt logged: ${total:.2f} ({item_count} items). "
-        f"June budget: ${remaining:.2f} remaining (~${weekly:.2f}/week)."
+        f"{date.today().strftime('%B')} budget: ${remaining:.2f} remaining (~${weekly:.2f}/week)."
     )
 
 
@@ -211,6 +281,7 @@ def main():
     store = receipt.get("store", "")
     budget = update_budget(receipt)
     update_price_history(receipt.get("items", []), store)
+    update_inventory(receipt.get("items", []))
 
     print(json.dumps({
         "receipt": receipt,

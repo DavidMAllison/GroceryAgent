@@ -13,13 +13,16 @@ sms-assistant (Python 3.9)
           → Claude Vision OCR
           → updates grocery_budget_status.json
           → updates price_history.json
+          → updates /Users/Shared/cooking/inventory.json
           → returns reply text for Keanu outbox
 ```
 
 ## Data Files
-- **Budget**: `~/Dropbox/LLMContext/Personal/grocery_budget_status.json`
-- **Price history**: `~/Dropbox/LLMContext/Personal/price_history.json`
-- **Inventory**: `~/Dropbox/LLMContext/cooking/inventory.md` (future — v2)
+- **Budget**: `/Users/Shared/grocery/grocery_budget_status.json`
+- **Price history**: `/Users/Shared/grocery/price_history.json`
+- **Inventory**: `/Users/Shared/cooking/inventory.json`
+
+`/Users/Shared/grocery` is a symlink to `Dropbox/LLMContext/Personal/grocery` (davidallison), which is `chmod 775` so the `allisonbot` service account (Keanu) can write to it — same pattern as `/Users/Shared/cooking`. `Path.home()` does not work here: the parser runs as `allisonbot` via the sms-assistant bridge, so `Path.home()` resolves to `/Users/allisonbot`, not davidallison's home directory.
 
 ## Scripts
 - `receipt_parser.py` — main OCR agent. Standalone: `python3 receipt_parser.py <image_path>`
@@ -48,9 +51,12 @@ sms-assistant (Python 3.9)
 - Future: MenuBuilder uses this to estimate meal cost per serving from `ingredients` array in `recipe_metadata.json`
 - Needs several months of data before averages are meaningful
 
-## Inventory Updates (v2)
-- Receipt parser will append new items to `inventory.md` after budget + price history are stable
-- Requires parsing inventory.md sections (Produce, Dairy, Pantry Staples, Proteins)
+## Inventory Updates
+- Receipt parser writes to `/Users/Shared/cooking/inventory.json` after every receipt
+- Schema: `{"name", "quantity", "unit", "category", "subcategory"}` per item
+- Categories: Proteins, Produce, Dairy, Pantry, Dry Goods, Spices/Herbs, Frozen Meals, Other
+- Restock logic: if item name matches an existing entry and units match, quantity is added; otherwise a new entry is appended
+- `inventory.md` is archived — do not write to it
 
 ## Testing & Iteration Workflow
 
