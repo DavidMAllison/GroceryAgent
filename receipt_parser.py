@@ -39,6 +39,30 @@ MEDIA_TYPES = {
     ".heic": "image/jpeg",  # treat HEIC as JPEG for API
 }
 
+
+def _sniff_media_type(path: Path) -> str:
+    """Determine image media type from magic bytes, falling back to the file
+    extension only if content sniffing is inconclusive. Guards against a
+    mislabeled/renamed file being sent to Claude Vision with the wrong media_type."""
+    try:
+        header = path.read_bytes()[:12]
+    except OSError:
+        header = b""
+
+    if header.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if header.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    if header[:6] in (b"GIF87a", b"GIF89a"):
+        return "image/gif"
+    if header[:4] == b"RIFF" and header[8:12] == b"WEBP":
+        return "image/webp"
+    if header[4:8] == b"ftyp" and header[8:12] in (b"heic", b"heix", b"mif1", b"heim", b"heis"):
+        return "image/jpeg"  # HEIC container -- see note below, this label is a known lie
+
+    # Content didn't match a known signature -- fall back to extension (today's behavior)
+    return MEDIA_TYPES.get(path.suffix.lower(), "image/jpeg")
+
 OCR_PROMPT = """You are parsing a grocery store receipt image. Return ONLY valid JSON — no explanation, no markdown.
 
 If this is not a grocery receipt, return exactly: {"error": "not a receipt"}
@@ -82,7 +106,7 @@ def parse_receipt(image_path: str) -> dict:
     if not path.exists():
         return {"error": f"file not found: {image_path}"}
 
-    media_type = MEDIA_TYPES.get(path.suffix.lower(), "image/jpeg")
+    media_type = _sniff_media_type(path)
     image_data = base64.standard_b64encode(path.read_bytes()).decode("utf-8")
 
     client = anthropic.Anthropic()
