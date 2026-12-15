@@ -130,5 +130,76 @@ class TestMerge(unittest.TestCase):
         self.assertEqual(inventory["items"][0]["quantity"], 5)
 
 
+BREAST = "Costco chicken breast packages"
+THIGH = "Costco boneless skinless chicken thigh packages"
+
+
+def protein(name, qty, unit):
+    return {"name": name, "quantity": qty, "unit": unit, "category": "Proteins", "subcategory": "Frozen"}
+
+
+class TestCostcoPortions(unittest.TestCase):
+    def costco_inventory(self, breast_qty=6, thigh_qty=6):
+        return inv(protein(BREAST, breast_qty, "portions"), protein(THIGH, thigh_qty, "portions"),
+                   protein("Costco bone-in chicken thigh packages", 0, "packages"))
+
+    def by_name(self, inventory, name):
+        return next(e for e in inventory["items"] if e["name"] == name)
+
+    def test_breast_package_adds_six_portions(self):
+        inventory = self.costco_inventory()
+        merge_into_inventory(inventory, [receipt_item("kirkland signature boneless skinless chicken breasts", "1 ea")],
+                             TODAY, "Costco")
+        e = self.by_name(inventory, BREAST)
+        self.assertEqual((e["quantity"], e["unit"]), (12, "portions"))
+        self.assertEqual(len(inventory["items"]), 3)
+
+    def test_two_count_adds_twelve(self):
+        inventory = self.costco_inventory()
+        merge_into_inventory(inventory, [receipt_item("chicken breast", "2 ct")], TODAY, "Costco Wholesale")
+        self.assertEqual(self.by_name(inventory, BREAST)["quantity"], 18)
+
+    def test_weight_line_counts_as_one_package(self):
+        inventory = self.costco_inventory()
+        merge_into_inventory(inventory, [receipt_item("boneless skinless chicken breasts", "6.12 lb")], TODAY, "Costco")
+        self.assertEqual(self.by_name(inventory, BREAST)["quantity"], 12)
+
+    def test_boneless_thigh_adds_six_portions(self):
+        inventory = self.costco_inventory(thigh_qty=0)
+        merge_into_inventory(inventory, [receipt_item("boneless skinless chicken thighs", "")], TODAY, "Costco")
+        e = self.by_name(inventory, THIGH)
+        self.assertEqual((e["quantity"], e["unit"]), (6, "portions"))
+
+    def test_bone_in_thigh_not_portioned(self):
+        inventory = self.costco_inventory()
+        merge_into_inventory(inventory, [receipt_item("bone-in chicken thighs", "1 ea")], TODAY, "Costco")
+        self.assertEqual(self.by_name(inventory, THIGH)["quantity"], 6)
+        self.assertEqual(len(inventory["items"]), 3)  # landed on the bone-in entry, no duplicate
+        e = self.by_name(inventory, "Costco bone-in chicken thigh packages")
+        self.assertEqual(e["quantity"], 1)
+
+    def test_kroger_breast_does_not_touch_costco_entry(self):
+        inventory = self.costco_inventory()
+        merge_into_inventory(inventory, [receipt_item("boneless skinless chicken breasts", "1.5 lb")], TODAY, "Kroger")
+        self.assertEqual(self.by_name(inventory, BREAST)["quantity"], 6)
+
+    def test_canned_chicken_breast_excluded(self):
+        inventory = self.costco_inventory()
+        merge_into_inventory(inventory, [receipt_item("canned chicken breast", "6 ct")], TODAY, "Costco")
+        self.assertEqual(self.by_name(inventory, BREAST)["quantity"], 6)
+
+    def test_zeroed_entry_keeps_portions_unit(self):
+        inventory = self.costco_inventory(breast_qty=0)
+        merge_into_inventory(inventory, [receipt_item("chicken breasts", "1 ea")], TODAY, "Costco")
+        e = self.by_name(inventory, BREAST)
+        self.assertEqual((e["quantity"], e["unit"]), (6, "portions"))
+
+    def test_missing_target_is_created(self):
+        inventory = inv()
+        merge_into_inventory(inventory, [receipt_item("chicken breasts", "1 ea")], TODAY, "Costco")
+        e = self.by_name(inventory, BREAST)
+        self.assertEqual((e["quantity"], e["unit"]), (6, "portions"))
+
+
 if __name__ == "__main__":
     unittest.main()

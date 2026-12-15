@@ -63,6 +63,8 @@ sms-assistant (Python 3.9)
   - Existing entry names are never renamed (MenuBuilder hand-curates some, e.g. "Costco chicken breast packages")
   - Lines with no food information ("kroger item", "grocery item") are skipped
   - When duplicates share a key, the first nonzero entry is restocked
+  - Packaging words (package, pack) are ignored in matching, so curated names like "Costco bone-in chicken thigh packages" still match receipt lines
+- Costco portion rule (`COSTCO_PORTION_RULES`): 1 Costco package of chicken breasts or boneless skinless chicken thighs is split at home into 6 meal portions. On a Costco receipt only, those lines restock "Costco chicken breast packages" / "Costco boneless skinless chicken thigh packages" with 6 portions per package (count units = packages; a weight line = 1 package). Bone-in thighs are not portioned. Kroger chicken uses normal matching
 - `OCR_PROMPT` asks for generic names without brands, so most matching happens at the source; `canonical_key` catches the rest
 - `/Users/Shared/cooking/inventory.json` (the old, pre-2026-08-21 write target) and `inventory.md` are both archived — do not write to either
 

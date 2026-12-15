@@ -244,7 +244,8 @@ BRAND_PHRASES = [
     "kroger brand", "great value", "good & gather", "trader joes", "365 whole foods",
 ]
 # Single words that never change what the food is.
-QUALIFIER_WORDS = {"kroger", "costco", "kirkland", "organic", "fresh", "brand", "natures", "nature"}
+QUALIFIER_WORDS = {"kroger", "costco", "kirkland", "organic", "fresh", "brand", "natures", "nature",
+                   "package", "packages", "pack", "packs"}
 # A name made only of these words is an unreadable receipt line, not a food.
 GENERIC_WORDS = {"item", "items", "grocery", "groceries", "product", "misc", "miscellaneous", "unknown"}
 
@@ -298,6 +299,51 @@ def canonical_key(name: str) -> str:
     return " ".join(sorted(_singularize(w) for w in words))
 
 
+# Costco meat that is repackaged at home into meal portions. A receipt line on a
+# Costco receipt whose canonical words include all of `require` (and none of
+# `exclude`) restocks the curated MenuBuilder entry `target` in portions.
+COSTCO_PORTION_RULES = [
+    {
+        "require": {"chicken", "breast"},
+        "exclude": {"canned", "can", "chunk", "rotisserie", "thigh", "nugget", "strip", "tender", "tenderloin"},
+        "target": "Costco chicken breast packages",
+        "portions_per_package": 6,
+    },
+    {
+        "require": {"chicken", "thigh", "boneless"},
+        "exclude": {"canned", "can", "rotisserie", "breast"},
+        "target": "Costco boneless skinless chicken thigh packages",
+        "portions_per_package": 6,
+    },
+]
+
+
+def _costco_portion_rule(key: str):
+    words = set(key.split())
+    for rule in COSTCO_PORTION_RULES:
+        if rule["require"] <= words and not (rule["exclude"] & words):
+            return rule
+    return None
+
+
+def _apply_restock(entry: dict, qty: float, unit: str, receipt_name: str, today: str, warnings: list):
+    """Restock one existing entry; never renames it."""
+    current_qty = entry.get("quantity") or 0
+    if normalize_unit(entry.get("unit", "")) == normalize_unit(unit):
+        entry["quantity"] = round(current_qty + qty, 3)
+        entry["last_restocked"] = today
+    elif current_qty == 0:
+        # zeroed entry restocked in a different unit: take the receipt's
+        entry["quantity"] = qty
+        entry["unit"] = unit
+        entry["last_restocked"] = today
+    else:
+        warnings.append(
+            f"unit mismatch, not restocked: {entry['name']!r} has "
+            f"{current_qty} {entry.get('unit', '')}, receipt {receipt_name!r} is {qty} {unit}"
+        )
+
+
 def _pick_entry(candidates: list) -> dict:
     """Among existing entries sharing a key, restock the first nonzero one."""
     for entry in candidates:
@@ -306,10 +352,12 @@ def _pick_entry(candidates: list) -> dict:
     return candidates[0]
 
 
-def merge_into_inventory(inventory: dict, items: list, today: str) -> list:
+def merge_into_inventory(inventory: dict, items: list, today: str, store: str = "") -> list:
     """Add or restock receipt items in an inventory dict (mutated in place).
     Existing entry names are never changed. Returns a list of warning strings."""
     warnings = []
+    is_costco = "costco" in (store or "").lower()
+    by_name = {e.get("name", ""): e for e in inventory["items"]}
     existing: dict[str, list] = {}
     for entry in inventory["items"]:
         key = canonical_key(entry.get("name", ""))
@@ -326,22 +374,28 @@ def merge_into_inventory(inventory: dict, items: list, today: str) -> list:
         qty, raw_unit = _parse_quantity(item.get("quantity", ""))
         unit = normalize_unit(raw_unit)
 
+        rule = _costco_portion_rule(key) if is_costco else None
+        if rule:
+            # count units = number of packages; a weight means one package
+            packages = qty if unit in ("ea", "pkg") else 1
+            portions = round(packages * rule["portions_per_package"], 3)
+            target = by_name.get(rule["target"])
+            if target is None:
+                target = {
+                    "name": rule["target"],
+                    "quantity": 0,
+                    "unit": "portions",
+                    "category": "Proteins",
+                    "subcategory": "Frozen",
+                    "date_added": today,
+                }
+                inventory["items"].append(target)
+                by_name[target["name"]] = target
+            _apply_restock(target, portions, "portions", name, today, warnings)
+            continue
+
         if key in existing:
-            entry = _pick_entry(existing[key])
-            current_qty = entry.get("quantity") or 0
-            if normalize_unit(entry.get("unit", "")) == unit:
-                entry["quantity"] = round(current_qty + qty, 3)
-                entry["last_restocked"] = today
-            elif current_qty == 0:
-                # zeroed entry restocked in a different unit: take the receipt's
-                entry["quantity"] = qty
-                entry["unit"] = unit
-                entry["last_restocked"] = today
-            else:
-                warnings.append(
-                    f"unit mismatch, not restocked: {entry['name']!r} has "
-                    f"{current_qty} {entry.get('unit', '')}, receipt {name!r} is {qty} {unit}"
-                )
+            _apply_restock(_pick_entry(existing[key]), qty, unit, name, today, warnings)
         else:
             new_entry = {
                 "name": name,
@@ -358,10 +412,10 @@ def merge_into_inventory(inventory: dict, items: list, today: str) -> list:
     return warnings
 
 
-def update_inventory(items: list) -> list:
+def update_inventory(items: list, store: str = "") -> list:
     """Add or restock items in the shared inventory file. Returns warnings."""
     inventory = load_json(INVENTORY_FILE, {"last_updated": "", "items": []})
-    warnings = merge_into_inventory(inventory, items, date.today().isoformat())
+    warnings = merge_into_inventory(inventory, items, date.today().isoformat(), store)
     for w in warnings:
         print(f"inventory: {w}", file=sys.stderr)
 
@@ -410,7 +464,7 @@ def main():
     store = receipt.get("store", "")
     budget = update_budget(receipt)
     update_price_history(receipt.get("items", []), store)
-    inventory_warnings = update_inventory(receipt.get("items", []))
+    inventory_warnings = update_inventory(receipt.get("items", []), store)
 
     print(json.dumps({
         "receipt": receipt,
