@@ -22,7 +22,7 @@ sms-assistant (Python 3.9)
 - **Price history**: `/Users/Shared/grocery/price_history.json`
 - **Inventory**: `/Users/Shared/cooking-state/inventory.json` (MenuBuilder's canonical inventory path, per its `config.json`)
 
-`/Users/Shared/grocery` is a symlink to `Dropbox/LLMContext/Personal/grocery` (davidallison), which is `chmod 775` so the `allisonbot` service account (Keanu) can write to it — same pattern as `/Users/Shared/cooking`. `Path.home()` does not work here: the parser runs as `allisonbot` via the sms-assistant bridge, so `Path.home()` resolves to `/Users/allisonbot`, not davidallison's home directory.
+`/Users/Shared/grocery` is a symlink to `Dropbox/LLMContext/Personal/grocery` (in the primary user's home), which is `chmod 775` so the bot service account (Keanu) can write to it — same pattern as `/Users/Shared/cooking`. `Path.home()` does not work here: the parser runs as the bot account via the sms-assistant bridge, so `Path.home()` resolves to the bot's home directory, not the primary user's.
 
 ## Scripts
 - `receipt_parser.py` — main OCR agent. Standalone: `python3 receipt_parser.py <image_path>`

@@ -8,7 +8,7 @@ Work to be done in `/Users/Shared/sms-assistant/` (separate Claude session).
 Mirror of `menubuilder_bridge.py` — subprocess bridge that crosses the Python 3.9 → 3.12 boundary.
 
 - Receives: `image_path` (temp file written by Keanu from the attachment)
-- Calls: `python3.12 /Users/davidallison/projects/personal/GroceryAgent/receipt_parser.py <image_path>`
+- Calls: `python3.12 <GroceryAgent checkout>/receipt_parser.py <image_path>` (absolute path; the bridge runs as the bot service account, so `~` won't resolve to the owner's home)
 - Returns: parsed JSON output from the parser
 - On success: put `output["reply"]` in Keanu outbox
 - On error: put error message in Keanu outbox
