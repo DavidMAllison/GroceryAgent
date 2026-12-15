@@ -13,14 +13,14 @@ sms-assistant (Python 3.9)
           → Claude Vision OCR
           → updates grocery_budget_status.json
           → updates price_history.json
-          → updates /Users/Shared/cooking/inventory.json
+          → updates /Users/Shared/cooking-state/inventory.json
           → returns reply text for Keanu outbox
 ```
 
 ## Data Files
 - **Budget**: `/Users/Shared/grocery/grocery_budget_status.json`
 - **Price history**: `/Users/Shared/grocery/price_history.json`
-- **Inventory**: `/Users/Shared/cooking/inventory.json`
+- **Inventory**: `/Users/Shared/cooking-state/inventory.json` (MenuBuilder's canonical inventory path, per its `config.json`)
 
 `/Users/Shared/grocery` is a symlink to `Dropbox/LLMContext/Personal/grocery` (davidallison), which is `chmod 775` so the `allisonbot` service account (Keanu) can write to it — same pattern as `/Users/Shared/cooking`. `Path.home()` does not work here: the parser runs as `allisonbot` via the sms-assistant bridge, so `Path.home()` resolves to `/Users/allisonbot`, not davidallison's home directory.
 
@@ -52,11 +52,11 @@ sms-assistant (Python 3.9)
 - Needs several months of data before averages are meaningful
 
 ## Inventory Updates
-- Receipt parser writes to `/Users/Shared/cooking/inventory.json` after every receipt
-- Schema: `{"name", "quantity", "unit", "category", "subcategory"}` per item
+- Receipt parser writes to `/Users/Shared/cooking-state/inventory.json` after every receipt (this is the same file MenuBuilder reads for meal suggestions and writes to when deducting proteins on cooked meals — see `mcp/menu_server.py:_deduct_inventory_protein` in MenuBuilder)
+- Schema: `{"name", "quantity", "unit", "category", "subcategory"}` per item; `date_added` is optional (not all `cooking-state` entries carry it)
 - Categories: Proteins, Produce, Dairy, Pantry, Dry Goods, Spices/Herbs, Frozen Meals, Other
 - Restock logic: if item name matches an existing entry and units match, quantity is added; otherwise a new entry is appended
-- `inventory.md` is archived — do not write to it
+- `/Users/Shared/cooking/inventory.json` (the old, pre-2026-08-21 write target) and `inventory.md` are both archived — do not write to either
 
 ## Testing & Iteration Workflow
 

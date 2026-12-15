@@ -27,7 +27,7 @@ import anthropic
 MODEL = "claude-sonnet-4-6"          # bump to claude-opus-4-7 if OCR accuracy needs improvement
 BUDGET_FILE = Path("/Users/Shared/grocery/grocery_budget_status.json")
 PRICE_HISTORY_FILE = Path("/Users/Shared/grocery/price_history.json")
-INVENTORY_FILE = Path("/Users/Shared/cooking/inventory.json")
+INVENTORY_FILE = Path("/Users/Shared/cooking-state/inventory.json")
 MONTHLY_BUDGET = 800
 
 MEDIA_TYPES = {
