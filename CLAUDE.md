@@ -27,6 +27,7 @@ sms-assistant (Python 3.9)
 ## Scripts
 - `receipt_parser.py` — main OCR agent. Standalone: `python3 receipt_parser.py <image_path>`
 - `test_receipt_parser.py` — eval harness for prompt iteration. Usage: `python3 test_receipt_parser.py <image_path>`
+- `test_inventory_merge.py` — unit tests for inventory matching (no API calls). Usage: `python3 -m unittest test_inventory_merge -v`
 
 ## Python
 - Requires Python 3.12
@@ -55,7 +56,14 @@ sms-assistant (Python 3.9)
 - Receipt parser writes to `/Users/Shared/cooking-state/inventory.json` after every receipt (this is the same file MenuBuilder reads for meal suggestions and writes to when deducting proteins on cooked meals — see `mcp/menu_server.py:_deduct_inventory_protein` in MenuBuilder)
 - Schema: `{"name", "quantity", "unit", "category", "subcategory"}` per item; `date_added` is optional (not all `cooking-state` entries carry it)
 - Categories: Proteins, Produce, Dairy, Pantry, Dry Goods, Spices/Herbs, Frozen Meals, Other
-- Restock logic: if item name matches an existing entry and units match, quantity is added; otherwise a new entry is appended
+- Restock logic (`merge_into_inventory`):
+  - Names match on `canonical_key()`: lowercase, apostrophes dropped, store brands and qualifiers (kroger, private selection, organic, fresh...) removed, singularized, words sorted. "organic lemons" == "lemon", "corn baby" == "baby corn"
+  - Units compare after `normalize_unit()`: ct/ea/pc -> ea, lb/lbs -> lb, pk/package -> pkg. `_parse_quantity` keeps only the first unit word ("lb @ $3.49/lb" -> "lb")
+  - Match + same unit: quantity added. Match + existing quantity 0: takes the receipt's quantity and unit. Match + nonzero + different unit: not restocked, reported in `inventory_warnings` in the output JSON
+  - Existing entry names are never renamed (MenuBuilder hand-curates some, e.g. "Costco chicken breast packages")
+  - Lines with no food information ("kroger item", "grocery item") are skipped
+  - When duplicates share a key, the first nonzero entry is restocked
+- `OCR_PROMPT` asks for generic names without brands, so most matching happens at the source; `canonical_key` catches the rest
 - `/Users/Shared/cooking/inventory.json` (the old, pre-2026-08-21 write target) and `inventory.md` are both archived — do not write to either
 
 ## Testing & Iteration Workflow
